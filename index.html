@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SIRCOMU v42.1 - Alcaldía de Urachiche</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/signature_pad@4.0.0/dist/signature_pad.umd.min.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+    
+    <style>
+        :root { --rojo: #b01e23; --negro: #1a1a1a; --gris: #f4f4f9; --blanco: #ffffff; }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--gris); margin: 0; padding-bottom: 50px; }
+        .header { background: var(--blanco); padding: 15px; text-align: center; border-bottom: 6px solid var(--rojo); }
+        #main-banner { width: 100%; max-width: 450px; border-radius: 5px; }
+        .container { max-width: 600px; margin: 20px auto; background: var(--blanco); border-radius: 15px; box-shadow: 0 10px 25px rgba(0,0,0,0.1); padding: 20px; border: 1px solid #ddd; }
+        .view { display: none; } .active { display: block; animation: fadeIn 0.3s; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        h3 { border-left: 4px solid var(--rojo); padding-left: 10px; color: var(--negro); margin: 20px 0 10px; font-size: 0.9rem; text-transform: uppercase; }
+        input, select, textarea { width: 100%; padding: 12px; border: 1.5px solid #ccc; border-radius: 8px; margin-bottom: 10px; box-sizing: border-box; font-size: 1rem; }
+        .btn { width: 100%; padding: 16px; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; margin-top: 10px; color: var(--blanco); text-transform: uppercase; transition: 0.3s; }
+        .btn-rojo { background: var(--rojo); } .btn-negro { background: var(--negro); } .btn-outline { background: transparent; color: var(--negro); border: 2px solid var(--negro); }
+        .tasa-card { background: #fff1f1; border: 1px solid var(--rojo); padding: 12px; border-radius: 10px; text-align: center; color: var(--rojo); font-weight: bold; margin-bottom: 15px; }
+        .photo-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin: 15px 0; }
+        .preview-box { width: 100%; height: 85px; background: #eee; border-radius: 8px; display: flex; align-items: center; justify-content: center; overflow: hidden; border: 1px dashed #bbb; font-size: 0.6rem; text-align: center; color: #666; }
+        .preview-box img { width: 100%; height: 100%; object-fit: cover; }
+        .reincidente-alert { background: #ff0000; color: white; padding: 12px; border-radius: 8px; font-weight: bold; margin-bottom: 15px; text-align: center; display: none; border: 2px solid #000; }
+        .sig-canvas { border: 2px solid #ccc; background: white; border-radius: 8px; width: 100%; height: 150px; cursor: crosshair; }
+        .live-table { width: 100%; border-collapse: collapse; font-size: 0.7rem; margin-top: 10px; }
+        .live-table th { background: var(--negro); color: white; padding: 5px; }
+        .live-table td { border: 1px solid #ddd; padding: 5px; text-align: center; }
+        .scroll-area { max-height: 200px; overflow-y: auto; border: 1px solid #ccc; border-radius: 8px; }
+    </style>
+</head>
+<body>
+
+<div class="header"><img id="main-banner" src="https://i.ibb.co/g8TTKHz/BANER.png" alt="Urachiche"></div>
+
+<div class="container">
+    <div id="view-index" class="view active" style="text-align: center;">
+        <h1 style="color:var(--rojo); margin-bottom:0; font-size: 2.5rem;">SIRCOMU</h1>
+        <p style="font-weight: bold;">Gestión de Multas - Urachiche</p>
+        <button class="btn btn-rojo" onclick="toggleView('view-login')">INGRESAR FISCAL</button>
+        <button class="btn btn-negro" onclick="accesoAdmin()" style="margin-top:40px;">PANEL DIRECTOR</button>
+    </div>
+
+    <div id="view-admin" class="view">
+        <h2 style="text-align:center; color:var(--rojo);">Panel de Control</h2>
+        <div class="tasa-card">
+            <label style="font-size:0.7rem;">VALOR MONEDA MAYOR VALOR (BCV)</label>
+            <input type="number" id="cfg-tasa" step="0.01" style="text-align:center;">
+            <button class="btn btn-rojo" onclick="guardarConfig()">ACTUALIZAR TASA</button>
+        </div>
+        <h3>Seguimiento en Tiempo Real</h3>
+        <div class="scroll-area"><table class="live-table"><thead><tr><th>Fecha</th><th>Infractor</th><th>Monto</th><th>Estatus</th></tr></thead><tbody id="live-body"></tbody></table></div>
+        <h3>Seguridad: Cambio de Clave Director</h3>
+        <input type="password" id="new-admin-pass" placeholder="Nueva Clave Director">
+        <button class="btn btn-rojo" onclick="cambiarClaveAdmin()">ACTUALIZAR ACCESO</button>
+        <h3>Registrar Nuevo Fiscal</h3>
+        <input type="text" id="reg-nom" placeholder="Nombres y Apellidos">
+        <input type="text" id="reg-ci" placeholder="Cédula de Identidad">
+        <input type="text" id="reg-cargo" placeholder="Cargo Institucional">
+        <input type="password" id="reg-pass" placeholder="Clave de Acceso">
+        <p style="font-size: 0.8rem; font-weight: bold;">FIRMA DEL FUNCIONARIO:</p>
+        <canvas id="sig-fiscal" class="sig-canvas"></canvas>
+        <button class="btn btn-outline" style="padding: 5px; font-size: 0.7rem;" onclick="padFiscal.clear()">Limpiar Firma</button>
+        <button class="btn btn-negro" onclick="registrarFuncionario()">HABILITAR FISCAL</button>
+        <button class="btn btn-outline" onclick="location.reload()">SALIR DEL PANEL</button>
+    </div>
+
+    <div id="view-login" class="view">
+        <h2 style="text-align:center;">Validación Oficial</h2>
+        <input type="text" id="log-ci" placeholder="Cédula">
+        <input type="password" id="log-pass" placeholder="Clave">
+        <button class="btn btn-rojo" onclick="validarLogin()">INICIAR TURNO</button>
+    </div>
+
+    <div id="view-multa" class="view">
+        <div id="reincidente-msg" class="reincidente-alert">⚠️ ALERTA: CIUDADANO REINCIDENTE REGISTRADO ⚠️</div>
+        <div id="fiscal-box" style="background:var(--negro); color:white; padding:10px; border-radius:8px; font-size:0.75rem; margin-bottom:10px;"></div>
+        <div class="tasa-card">TASA BCV: <span id="disp-tasa">0.00</span> VES</div>
+        <h3>Datos del Infractor</h3>
+        <input type="text" id="inf-ced" placeholder="Cédula / RIF" onblur="verificarReincidencia(this.value)">
+        <input type="text" id="inf-nombre" placeholder="Nombre Completo">
+        <input type="text" id="inf-placa" placeholder="Placa del Vehículo">
+        <textarea id="inf-dir" placeholder="Dirección de Domicilio Completa" rows="2"></textarea>
+        <input type="email" id="inf-email" placeholder="Correo Electrónico">
+        <input type="tel" id="inf-tel" placeholder="Número WhatsApp">
+        <p style="font-size: 0.8rem; font-weight: bold;">FIRMA DEL INFRACTOR:</p>
+        <canvas id="sig-infractor" class="sig-canvas"></canvas>
+        <button class="btn btn-outline" style="padding: 5px; font-size: 0.7rem;" onclick="padInfractor.clear()">Limpiar Firma</button>
+        <h3>Detalles de la Multa (Ordenanza 2024)</h3>
+        <select id="sel-tipo" onchange="calc()">
+            <option value="" data-monto="0" data-art="0">-- Seleccione Infracción --</option>
+            <optgroup label="ORDEN PÚBLICO (10 Monedas - Art. 14)">
+                <option value="Consumo de Alcohol en vía pública" data-monto="10" data-art="14">Consumo de Alcohol en vía pública</option>
+                <option value="Venta de alcohol fuera de horario" data-monto="10" data-art="14">Venta de alcohol fuera de horario</option>
+                <option value="Pernocta en espacios públicos" data-monto="10" data-art="14">Pernocta en espacios públicos</option>
+                <option value="Necesidades fisiológicas en vía pública" data-monto="10" data-art="14">Necesidades fisiológicas en vía pública</option>
+            </optgroup>
+            <optgroup label="TRÁNSITO TERRESTRE (Art. 15)">
+                <option value="Sin uso de casco de seguridad" data-monto="10" data-art="15">Sin uso de casco de seguridad (10 Mon.)</option>
+                <option value="Exceso de velocidad" data-monto="10" data-art="15">Exceso de velocidad (10 Mon.)</option>
+                <option value="Uso de resonadores/ruidos en escape" data-monto="15" data-art="15">Uso de Resonadores/Ruidos (15 Mon.)</option>
+                <option value="Piruetas peligrosas" data-monto="15" data-art="15">Piruetas peligrosas (15 Mon.)</option>
+                <option value="Circulación en sentido contrario" data-monto="10" data-art="15">Circulación en sentido contrario (10 Mon.)</option>
+                <option value="Obstrucción de libre tránsito" data-monto="10" data-art="15">Obstrucción de libre tránsito (10 Mon.)</option>
+                <option value="Sin documentos vigentes" data-monto="10" data-art="15">Sin documentos vigentes (10 Mon.)</option>
+            </optgroup>
+            <optgroup label="AMBIENTE Y DESECHOS (20 Monedas - Art. 22-23)">
+                <option value="Arrojo de basura en vía pública" data-monto="20" data-art="22">Arrojo de basura en vía pública</option>
+                <option value="Quema de residuos sin permiso" data-monto="20" data-art="23">Quema de residuos/basura</option>
+                <option value="Tala o poda sin autorización" data-monto="20" data-art="23">Tala o poda sin autorización</option>
+                <option value="Contaminación sónica (Ruidos molestos)" data-monto="20" data-art="23">Contaminación sónica</option>
+            </optgroup>
+            <optgroup label="COMERCIO Y PUBLICIDAD (15 Monedas - Art. 30)">
+                <option value="Comercio informal sin permiso" data-monto="15" data-art="30">Comercio informal sin permiso</option>
+                <option value="Publicidad exterior no autorizada" data-monto="15" data-art="30">Publicidad exterior no autorizada</option>
+            </optgroup>
+        </select>
+        <input type="text" id="inf-punto" placeholder="Dirección exacta / Punto de Control">
+        <div style="text-align:center; padding:15px; font-size:2.5rem; font-weight:bold; color:var(--rojo);"><span id="total-ves">0.00</span> <small>VES</small></div>
+        <button class="btn btn-rojo" onclick="toggleView('view-pago')">SIGUIENTE: EVIDENCIAS</button>
+    </div>
+
+    <div id="view-pago" class="view">
+        <h3>Registro de Evidencias (Fotos)</h3>
+        <div class="photo-grid">
+            <div onclick="document.getElementById('f-v').click()"><div class="preview-box"><img id="pv" style="display:none;"><span>📸 VEHÍCULO</span></div><input type="file" id="f-v" accept="image/*" capture="camera" style="display:none" onchange="prev(this,'pv')"></div>
+            <div onclick="document.getElementById('f-pl').click()"><div class="preview-box"><img id="ppl" style="display:none;"><span>📸 PLACA</span></div><input type="file" id="f-pl" accept="image/*" capture="camera" style="display:none" onchange="prev(this,'ppl')"></div>
+            <div onclick="document.getElementById('f-ce').click()"><div class="preview-box"><img id="pce" style="display:none;"><span>📸 CÉDULA</span></div><input type="file" id="f-ce" accept="image/*" capture="camera" style="display:none" onchange="prev(this,'pce')"></div>
+        </div>
+        <h3>Registro de Pago Administrativo</h3>
+        <select id="p-banco">
+            <option value="">-- Seleccione Banco --</option>
+            <option value="0102 - Banco de Venezuela">0102 - Banco de Venezuela (Público)</option>
+            <option value="0134 - Banesco">0134 - Banesco (Privado)</option>
+            <option value="0105 - Mercantil Banco">0105 - Mercantil Banco (Privado)</option>
+            <option value="0108 - BBVA Provincial">0108 - BBVA Provincial (Privado)</option>
+            <option value="0191 - Banco Nacional de Crédito (BNC)">0191 - Banco Nacional de Crédito (BNC) (Privado)</option>
+            <option value="0172 - Bancamiga">0172 - Bancamiga (Privado)</option>
+            <option value="0174 - Banplus">0174 - Banplus (Privado)</option>
+            <option value="0114 - Bancaribe">0114 - Bancaribe (Privado)</option>
+            <option value="0163 - Banco del Tesoro">0163 - Banco del Tesoro (Público)</option>
+            <option value="0175 - Banco Bicentenario">0175 - Banco Bicentenario (Público)</option>
+            <option value="0115 - Banco Exterior">0115 - Banco Exterior (Privado)</option>
+            <option value="0151 - Fondo Común (BFC)">0151 - Fondo Común (BFC) (Privado)</option>
+            <option value="0104 - Banco Venezolano de Crédito (BVC)">0104 - Banco Venezolano de Crédito (BVC) (Privado)</option>
+            <option value="0171 - Banco Activo">0171 - Banco Activo (Privado)</option>
+            <option value="0138 - Banco Plaza">0138 - Banco Plaza (Privado)</option>
+            <option value="0137 - Sofitasa">0137 - Sofitasa (Privado)</option>
+            <option value="0128 - Banco Caroní">0128 - Banco Caroní (Privado)</option>
+            <option value="0157 - DELSUR">0157 - DELSUR (Privado)</option>
+            <option value="0168 - Bancrecer">0168 - Bancrecer (Privado)</option>
+            <option value="0177 - BANFANB">0177 - BANFANB (Público)</option>
+            <option value="0175 - Banco Digital de los Trabajadores (BDT)">0175 - Banco Digital de los Trabajadores (BDT) (Público)</option>
+            <option value="0146 - Bangente">0146 - Bangente</option>
+            <option value="0149 - Banco del Pueblo Soberano">0149 - Banco del Pueblo Soberano</option>
+            <option value="0166 - Banco Agrícola de Venezuela">0166 - Banco Agrícola de Venezuela</option>
+            <option value="0169 - Mi Banco">0169 - Mi Banco</option>
+            <option value="0156 - 100% Banco">0156 - 100% Banco</option>
+            <option value="0173 - Banco Internacional de Desarrollo">0173 - Banco Internacional de Desarrollo</option>
+            <option value="0190 - Citibank">0190 - Citibank</option>
+        </select>
+        <input type="text" id="p-titular" placeholder="Titular de la Cuenta">
+        <input type="tel" id="p-tel-emisor" placeholder="Teléfono Pago Móvil">
+        <input type="text" id="p-ref" placeholder="Referencia Bancaria">
+        <div onclick="document.getElementById('f-p').click()"><div class="preview-box" style="height:50px; margin-bottom:10px; width:100%;"><img id="pp" style="display:none;"><span>📸 FOTO VOUCHER</span></div><input type="file" id="f-p" accept="image/*" capture="camera" style="display:none" onchange="prev(this,'pp')"></div>
+        <button id="btn-final" class="btn btn-rojo" onclick="subir()">FINALIZAR Y GUARDAR</button>
+    </div>
+
+    <div id="view-success" class="view" style="text-align:center;">
+        <div style="font-size:5rem; color:#25d366;">✅</div>
+        <h2>SISTEMA ACTUALIZADO</h2>
+        <div class="photo-grid">
+            <button class="btn btn-rojo" style="font-size:0.6rem;" onclick="genPDF('infraccion')">BOLETA OFICIAL</button>
+            <button class="btn btn-negro" style="font-size:0.6rem;" onclick="genPDF('pago')">RECIBO PAGO</button>
+        </div>
+        <button class="btn btn-outline" onclick="enviarTodo()">📲 ENVIAR POR WS</button>
+        <button class="btn btn-rojo" onclick="location.reload()">NUEVA MULTA</button>
+    </div>
+</div>
+
+<script>
+    const firebaseConfig = {
+        apiKey: "AIzaSyAJx8dggtR-XUMON5u48RclSJnj5KGjoqY",
+        authDomain: "sircomu-urachiche.firebaseapp.com",
+        projectId: "sircomu-urachiche",
+        storageBucket: "sircomu-urachiche.firebasestorage.app",
+        messagingSenderId: "11780348448",
+        appId: "1:11780348448:web:6868ed52b6b8bbb3d83a45"
+    };
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.firestore();
+
+    let tasaActual = 45.00, oficial = {}, fotos = { v: "", pl: "", ce: "", p: "" }, gps = "Calculando GPS...";
+    let padFiscal, padInfractor;
+
+    window.onload = async () => {
+        const d = await db.collection("configuracion").doc("global").get();
+        if(d.exists) { tasaActual = d.data().tasa; document.getElementById('disp-tasa').innerText = tasaActual; document.getElementById('cfg-tasa').value = tasaActual; }
+        db.collection("multas").orderBy("fecha", "desc").limit(10).onSnapshot(snap => {
+            const body = document.getElementById('live-body');
+            body.innerHTML = "";
+            snap.forEach(doc => { const m = doc.data(); body.innerHTML += `<tr><td>${m.fecha.split(',')[0]}</td><td>${m.infractor.nom}</td><td>${m.monto}</td><td style="color:green">REGISTRADA</td></tr>`; });
+        });
+        navigator.geolocation.getCurrentPosition(p => gps = `${p.coords.latitude}, ${p.coords.longitude}`);
+        padFiscal = new SignaturePad(document.getElementById('sig-fiscal'));
+        padInfractor = new SignaturePad(document.getElementById('sig-infractor'));
+    };
+
+    async function accesoAdmin() { 
+        const d = await db.collection("configuracion").doc("global").get();
+        const claveActual = (d.exists && d.data().adminPass) ? d.data().adminPass : "1234";
+        if(prompt("Clave Director:") === claveActual) toggleView('view-admin'); 
+    }
+
+    async function cambiarClaveAdmin() {
+        const nueva = document.getElementById('new-admin-pass').value;
+        if(!nueva) return alert("Ingrese una clave válida");
+        await db.collection("configuracion").doc("global").update({ adminPass: nueva });
+        alert("Clave Director actualizada correctamente.");
+    }
+
+    async function verificarReincidencia(cedula) {
+        if(!cedula) return;
+        const q = await db.collection("multas").where("infractor.ced", "==", cedula).get();
+        document.getElementById('reincidente-msg').style.display = q.empty ? "none" : "block";
+    }
+
+    function prev(i, id) {
+        if(i.files && i.files[0]) {
+            const r = new FileReader();
+            r.onload = e => { document.getElementById(id).src = e.target.result; document.getElementById(id).style.display = "block"; fotos[id.replace('p', '')] = e.target.result; };
+            r.readAsDataURL(i.files[0]);
+        }
+    }
+
+    async function validarLogin() {
+        const ci = document.getElementById('log-ci').value, pass = document.getElementById('log-pass').value;
+        const d = await db.collection("funcionarios").doc(ci).get();
+        if(d.exists && d.data().pass === pass) {
+            oficial = d.data(); oficial.ci = ci;
+            document.getElementById('fiscal-box').innerHTML = `FISCAL: ${oficial.nom} | CI: ${ci} | CARGO: ${oficial.cargo}`;
+            toggleView('view-multa');
+        } else alert("Acceso denegado.");
+    }
+
+    async function subir() {
+        if(!fotos.v || !fotos.pl || !fotos.ce || !fotos.p || !document.getElementById('p-ref').value || padInfractor.isEmpty()) return alert("Faltan evidencias o firma.");
+        document.getElementById('btn-final').disabled = true;
+        const multa = {
+            oficial, infractor: { nom: document.getElementById('inf-nombre').value, ced: document.getElementById('inf-ced').value, placa: document.getElementById('inf-placa').value, dir: document.getElementById('inf-dir').value, email: document.getElementById('inf-email').value, tel: document.getElementById('inf-tel').value, firma: padInfractor.toDataURL() },
+            pago: { banco: document.getElementById('p-banco').value, titular: document.getElementById('p-titular').value, tel: document.getElementById('p-tel-emisor').value, ref: document.getElementById('p-ref').value },
+            infraccion: document.getElementById('sel-tipo').value, monto: document.getElementById('total-ves').innerText, gps, fecha: new Date().toLocaleString(), punto: document.getElementById('inf-punto').value
+        };
+        await db.collection("multas").add(multa);
+        toggleView('view-success');
+    }
+
+    function genPDF(tipo) {
+        const { jsPDF } = window.jspdf;
+        const doc = new jsPDF();
+        const nomInf = document.getElementById('inf-nombre').value.toUpperCase();
+        const ciInf = document.getElementById('inf-ced').value;
+        const fechaHora = new Date().toLocaleString();
+        const select = document.getElementById('sel-tipo');
+        const artNum = select.options[select.selectedIndex].getAttribute('data-art');
+        const motivo = select.value;
+
+        doc.setDrawColor(176, 30, 35); doc.setLineWidth(0.5); doc.rect(5, 5, 200, 287);
+        doc.setFillColor(176, 30, 35); doc.rect(5, 5, 200, 35, 'F');
+        doc.setTextColor(255); doc.setFont("helvetica", "bold"); doc.setFontSize(16);
+        doc.text("ALCALDÍA DEL MUNICIPIO URACHICHE", 105, 15, {align:'center'});
+        doc.setFontSize(10); doc.text("CÁMARA MUNICIPAL - OFICINA DE ATENCIÓN AL CIUDADANO", 105, 25, {align:'center'});
+        doc.setFont("helvetica", "normal"); doc.text("SISTEMA SIRCOMU v42.1 - CONTROL DE CONVIVENCIA", 105, 32, {align:'center'});
+        doc.setTextColor(240); doc.setFontSize(60); doc.text("SIRCOMU", 105, 150, {align:'center', angle: 45});
+        doc.setTextColor(0);
+
+        if(tipo === 'infraccion') {
+            doc.setFont("helvetica", "bold"); doc.setFontSize(14); doc.text("BOLETA DE INFRACCIÓN ADMINISTRATIVA", 105, 55, {align:'center'});
+            doc.setFontSize(9); doc.text("(Sanción basada en Gaceta Municipal Vigente 2024)", 105, 62, {align:'center'});
+            doc.setDrawColor(200); doc.rect(15, 70, 180, 45);
+            doc.setFontSize(10); doc.text("DATOS DEL HECHO:", 20, 78);
+            doc.setFont("helvetica", "normal");
+            doc.text(`FECHA/HORA: ${fechaHora}`, 25, 85);
+            doc.text(`UBICACIÓN: ${document.getElementById('inf-punto').value || 'Punto de Control'}`, 25, 92);
+            doc.text(`COORDENADAS GPS: ${gps}`, 25, 99);
+            doc.text(`INFRACTOR: ${nomInf} | C.I./RIF: ${ciInf}`, 25, 106);
+            doc.setFont("helvetica", "bold"); doc.text("FUNDAMENTO LEGAL Y MOTIVO:", 20, 125);
+            doc.setFont("helvetica", "normal");
+            let desc = `Por incurrir en: ${motivo.toUpperCase()}. Hecho tipificado y sancionado en el ARTÍCULO ${artNum} de la Ordenanza de Convivencia Ciudadana del Municipio Urachiche, Yaracuy.`;
+            doc.text(doc.splitTextToSize(desc, 170), 20, 132);
+            doc.setFillColor(245); doc.rect(60, 150, 90, 15, 'F');
+            doc.setFont("helvetica", "bold"); doc.setFontSize(13);
+            doc.text(`MONTO A PAGAR: ${document.getElementById('total-ves').innerText} VES`, 105, 160, {align:'center'});
+            if(oficial.firma) doc.addImage(oficial.firma, 'PNG', 35, 190, 50, 25);
+            doc.addImage(padInfractor.toDataURL(), 'PNG', 125, 190, 50, 25);
+            doc.setDrawColor(0); doc.line(30, 215, 90, 215); doc.line(120, 215, 180, 215);
+            doc.setFontSize(9);
+            doc.text("FIRMA DEL FUNCIONARIO", 60, 222, {align:'center'});
+            doc.text(oficial.nom.toUpperCase(), 60, 227, {align:'center'});
+            doc.text("FIRMA DEL INFRACTOR", 150, 222, {align:'center'});
+            doc.text(nomInf, 150, 227, {align:'center'});
+        } else {
+            doc.setFont("helvetica", "bold"); doc.setFontSize(14); doc.text("CERTIFICADO DE SOLVENCIA DE PAGO", 105, 55, {align:'center'});
+            doc.rect(15, 70, 180, 60);
+            doc.setFontSize(11); doc.setFont("helvetica", "normal");
+            doc.text(`Se hace constar que el ciudadano ${nomInf}`, 25, 85);
+            doc.text(`ha cancelado la cantidad de: ${document.getElementById('total-ves').innerText} VES`, 25, 95);
+            doc.text(`Banco Destino: ${document.getElementById('p-banco').value}`, 25, 105);
+            doc.text(`Referencia: ${document.getElementById('p-ref').value}`, 25, 115);
+            doc.setFont("helvetica", "bold"); doc.text("ESTADO: SOLVENTE / PROCESADO", 105, 145, {align:'center'});
+        }
+        doc.setFontSize(8); doc.setTextColor(150);
+        doc.text("Urachiche, Tierra de Oportunidades - Documento Digital Generado por SIRCOMU", 105, 285, {align:'center'});
+        doc.save(`SIRCOMU_${tipo}_${ciInf}.pdf`);
+    }
+
+    function enviarTodo() {
+        const tel = document.getElementById('inf-tel').value;
+        const cuerpo = `🏛️ ALCALDÍA DE URACHICHE\nSanción Ordenanza 2024.\n\nInfractor: ${document.getElementById('inf-nombre').value}\nMotivo: ${document.getElementById('sel-tipo').value}\nMonto: ${document.getElementById('total-ves').innerText} VES\nUbicación: ${gps}`;
+        window.open(`https://wa.me/${tel}?text=${encodeURIComponent(cuerpo)}`);
+    }
+
+    async function registrarFuncionario() {
+        const ci = document.getElementById('reg-ci').value;
+        if(padFiscal.isEmpty()) return alert("Firma obligatoria.");
+        await db.collection("funcionarios").doc(ci).set({ nom: document.getElementById('reg-nom').value, cargo: document.getElementById('reg-cargo').value, pass: document.getElementById('reg-pass').value, firma: padFiscal.toDataURL() });
+        alert("Fiscal habilitado."); padFiscal.clear();
+    }
+
+    async function guardarConfig() {
+        const t = parseFloat(document.getElementById('cfg-tasa').value);
+        await db.collection("configuracion").doc("global").update({ tasa: t });
+        alert("Tasa Actualizada."); location.reload();
+    }
+
+    function calc() {
+        const s = document.getElementById('sel-tipo'), m = s.options[s.selectedIndex].getAttribute('data-monto');
+        document.getElementById('total-ves').innerText = (m * tasaActual).toLocaleString('es-VE', {minimumFractionDigits: 2});
+    }
+
+    function toggleView(v) { document.querySelectorAll('.view').forEach(e => e.classList.remove('active')); document.getElementById(v).classList.add('active'); window.scrollTo(0,0); }
+</script>
+</body>
+</html>
